@@ -1,5 +1,15 @@
 const $=s=>document.querySelector(s),fmt=n=>new Intl.NumberFormat('uk-UA',{maximumFractionDigits:2}).format(n),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const initial={week:1,kind:'back',cycle:1,library:[{id:1,name:'Тяга верхнього блока',group:'back',weight:50,reps:12},{id:2,name:'Тяга горизонтального блока',group:'back',weight:45,reps:12},{id:3,name:'Тяга гантелі в нахилі',group:'back',weight:22,reps:10},{id:4,name:'Згинання рук зі штангою',group:'back',weight:25,reps:12},{id:5,name:'Жим штанги лежачи',group:'chest',weight:60,reps:10},{id:6,name:'Жим гантелей під кутом',group:'chest',weight:20,reps:12},{id:7,name:'Розведення в кросовері',group:'chest',weight:15,reps:12},{id:8,name:'Розгинання рук на блоці',group:'chest',weight:25,reps:12}],sessions:{},history:[]};let state;try{state=JSON.parse(localStorage.getItem('liftlog-v1'))||initial}catch{state=initial}let tab='workout';const workoutKinds=['back','chest','legs'];const title=k=>({back:'Спина + біцепс',chest:'Груди + трицепс',legs:'Ноги + плечі'}[k]||'Тренування');const slot=()=>`${state.cycle}-${state.week}-${state.kind}`;const key=()=>state.activeSessions?.[slot()]||slot();function save(){preserveHistoryBackup();localStorage.setItem('liftlog-v1',JSON.stringify(state))}function session(){let k=key();if(!state.sessions[k]){let mult=state.week===7?.6:1+(state.week-1)*.025;state.sessions[k]={date:localDate(),finished:false,exercises:state.library.filter(e=>!e.deleted&&e.group===state.kind).map(e=>({id:e.id,weightMode:e.weightMode||(e.loadMode==='bodyweight'?'bodyweight':'total'),loadMode:e.loadMode,sets:Array.from({length:3},()=>({pw:e.loadMode==='bodyweight'?e.weight:Math.round(e.weight*mult*2)/2,pr:e.reps,fw:'',fr:'',done:false}))}))};}state.sessions[k].exercises.forEach(e=>{preparePlanLinks(e);e.sets.forEach(prepareSet)});return state.sessions[k]}function totals(s=session()){return s.exercises.reduce((a,e)=>{e.sets.forEach(x=>{a.plan+=effectiveLoad(e,x.pw)*x.pr;if(x.done){a.fact+=effectiveLoad(e,x.fw)*Number(x.fr);a.done++}a.count++});return a},{plan:0,fact:0,done:0,count:0})}function toast(t){$('#toast').textContent=t;$('#toast').style.display='block';setTimeout(()=>$('#toast').style.display='none',2800)}
+const initial={week:1,kind:'back',cycle:1,library:[{id:1,name:'Тяга верхнього блока',group:'back',weight:50,reps:12},{id:2,name:'Тяга горизонтального блока',group:'back',weight:45,reps:12},{id:3,name:'Тяга гантелі в нахилі',group:'back',weight:22,reps:10},{id:4,name:'Згинання рук зі штангою',group:'back',weight:25,reps:12},{id:5,name:'Жим штанги лежачи',group:'chest',weight:60,reps:10},{id:6,name:'Жим гантелей під кутом',group:'chest',weight:20,reps:12},{id:7,name:'Розведення в кросовері',group:'chest',weight:15,reps:12},{id:8,name:'Розгинання рук на блоці',group:'chest',weight:25,reps:12}],sessions:{},history:[]};let state;try{state=JSON.parse(localStorage.getItem('liftlog-v1'))||initial}catch{state=initial}let tab='workout';const workoutKinds=['back','chest','legs'];const title=k=>({back:'Спина + біцепс',chest:'Груди + трицепс',legs:'Ноги + плечі'}[k]||'Тренування');const slot=()=>`${state.cycle}-${state.week}-${state.kind}`;const key=()=>state.activeSessions?.[slot()]||slot();function save(){
+ preserveHistoryBackup();
+ try{localStorage.setItem('liftlog-v1',JSON.stringify(state));return true}catch{
+  state.timerUndoStack=[];
+  try{localStorage.setItem('liftlog-v1',JSON.stringify(state));return true}catch{
+   const notice=document.querySelector('.saved');
+   if(notice)notice.textContent='⚠ Не вдалося зберегти. Завантаж резервну копію з історії.';
+   return false;
+  }
+ }
+}function session(){let k=key();if(!state.sessions[k]){let mult=state.week===7?.6:1+(state.week-1)*.025;state.sessions[k]={date:localDate(),finished:false,exercises:state.library.filter(e=>!e.deleted&&e.group===state.kind).map(e=>({id:e.id,weightMode:e.weightMode||(e.loadMode==='bodyweight'?'bodyweight':'total'),loadMode:e.loadMode,sets:Array.from({length:3},()=>({pw:e.loadMode==='bodyweight'?e.weight:Math.round(e.weight*mult*2)/2,pr:e.reps,fw:'',fr:'',done:false}))}))};}state.sessions[k].exercises.forEach(e=>{preparePlanLinks(e);e.sets.forEach(prepareSet)});return state.sessions[k]}function totals(s=session()){return s.exercises.reduce((a,e)=>{e.sets.forEach(x=>{a.plan+=effectiveLoad(e,x.pw)*x.pr;if(x.done){a.fact+=effectiveLoad(e,x.fw)*Number(x.fr);a.done++}a.count++});return a},{plan:0,fact:0,done:0,count:0})}function toast(t){$('#toast').textContent=t;$('#toast').style.display='block';setTimeout(()=>$('#toast').style.display='none',2800)}
 function render(){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));let headings={planning:['Твій план на шість тижнів.','Шість тижнів редагуються прямо на екрані. Вага й повтори переходять далі за твоєю схемою.'],workout:['Кожен підхід має значення.','Плануй, тренуйся та спостерігай, як зростає твоя сила.'],progress:['Твоя сила в цифрах.','Кожне завершене тренування — ще один крок уперед.'],library:['Тільки твої вправи.','Невелика бібліотека. Жодного зайвого пошуку.'],cycle:['Ритм твого прогресу.','Шість тижнів наростання. Один тиждень відновлення.']};$('#app').innerHTML=`<div class="heading"><div><h1>${headings[tab][0]}</h1><p>${headings[tab][1]}</p></div><span class="pill">${tab==='planning'?'Макроплан · 6 тижнів':`Цикл ${state.cycle} · Тиждень ${state.week} із 7`}</span></div>`+({workout:workout,progress:progress,library:library,cycle:cycle,planning:planning}[tab])();save();renderRestTimer()}
 function savedSessionRecord(s){
  return state.history.find(h=>h.key===key()&&h.kind===state.kind&&h.date===s.date);
@@ -379,6 +389,7 @@ function tickRestTimer(now=Date.now()){
  if(bar)bar.style.width=Math.min(100,elapsed/target*100)+'%';
 }
 function startRestTimer(i,j){
+ state.timerPanelDismissed=false;
  const pending=state.restTimer,marked=session().exercises[i].sets[j];
  if(pending?.phase==='work'&&pending.status!=='stopped')pending.workSetId=marked.timerUndoId;
  if(pending?.phase!=='work'&&pending?.status!=='stopped'&&pending?.manualSwitch&&pending?.linkedSetId===marked.timerUndoId){recordRest();save();renderRestTimer();return}
@@ -404,7 +415,7 @@ function stopRestTimer(reason='manual'){
 }
 function dismissRestTimer(){
  if(state.restTimer?.status!=='stopped')stopRestTimer('manual');
- state.restTimer=null;save();renderRestTimer();
+ state.restTimer=null;state.timerPanelDismissed=true;save();renderRestTimer();
 }
 function resetRestTimer(){
  enableRestAudio();
@@ -429,7 +440,7 @@ function renderRestTimer(){
  const host=document.querySelector('#rest-timer');if(!host)return;
  const t=state.restTimer;renderWorkStatus();
  if(t?.phase==='work'&&t.status!=='stopped'){host.hidden=true;host.innerHTML='';host.classList.remove('rest-fullscreen','rest-docked');return}
- host.hidden=!t&&!(state.timerUndoStack?.length);
+ host.hidden=!t&&(state.timerPanelDismissed||!(state.timerUndoStack?.length));
  if(!t){host.innerHTML=state.timerUndoStack?.length?'<b>Таймер закритий</b><button class="rest-undo" onclick="undoTimerAction()">↶ Скасувати останню дію</button>':'';host.classList.remove('rest-fullscreen','rest-docked');host.style.removeProperty('--rest-left');host.style.removeProperty('--rest-width');return}
  const target=(t.targetSeconds||150)*1000,elapsed=restElapsed(t),stopped=t.status==='stopped',overtime=elapsed>=target;
  const dock=window.innerWidth>1000&&tab==='workout'&&!t.minimized;
@@ -438,7 +449,7 @@ function renderRestTimer(){
  host.dataset.status=stopped?'stopped':!t.running?'paused':t.phase==='work'?'working':overtime?'overtime':'running';
  const work=t.phase==='work';host.dataset.phase=work?'work':'rest';
  const label=stopped?'Відлік завершено':!t.running?'Повна пауза':work?'Підхід виконується':overtime?'Час вийшов — відпочинок триває':'Відпочинок';
- host.innerHTML='<div class="rest-timer-inner"><div class="rest-timer-heading"><b>'+label+'</b>'+
+ host.innerHTML='<div class="rest-timer-inner"><div class="rest-timer-heading"><b>'+label+'</b><button type="button" aria-label="Закрити таймер" onclick="dismissRestTimer()">×</button>'+
  (stopped?'<button type="button" aria-label="Закрити таймер" onclick="dismissRestTimer()">×</button>':(full||dock)?'<button type="button" aria-label="Згорнути таймер без зупинки" onclick="minimizeRestTimer()">↙ Згорнути</button>':'<button type="button" aria-label="Розгорнути таймер" onclick="expandRestTimer()">↗ Розгорнути</button>')+
  '</div><small>'+esc(t.phase==='work'?(t.workExercise||t.exercise):t.exercise)+' · '+(t.phase==='work'?'підхід ':'після підходу ')+(t.phase==='work'?(t.workSetNumber||'—'):t.setNumber)+'</small>'+
  '<div class="rest-timer-clock" id="rest-clock" role="timer" aria-label="Таймер відпочинку">'+restDisplay(t)+'</div>'+
@@ -476,6 +487,7 @@ const restFields=['workSeconds','workStatus','workStartedAt','workEndedAt','work
 function timerUndoSnapshot(label,doneSet){
  const sets=[];
  for(const [workoutKey,s] of Object.entries(state.sessions)){
+  if(workoutKey!==key()&&workoutKey!==state.restTimer?.workoutKey)continue;
   for(const e of s.exercises)for(const set of e.sets){
    set.timerUndoId??='set-'+Date.now()+'-'+Math.random().toString(36).slice(2);
    const rest={};for(const field of restFields)if(Object.hasOwn(set,field))rest[field]=structuredClone(set[field]);
@@ -511,7 +523,7 @@ function undoTimerAction(){
   Object.assign(found.set,structuredClone(entry.rest));
   if(Object.hasOwn(entry,'done')){found.set.done=entry.done;found.session.finished=entry.finished}
  }
- state.restTimer=structuredClone(snapshot.timer);
+ state.restTimer=structuredClone(snapshot.timer);state.timerPanelDismissed=false;
  // Keep the original start timestamp: accidental clicks do not erase elapsed rest.
  save();render();renderRestTimer();toast('Скасовано: '+snapshot.label);
 }
