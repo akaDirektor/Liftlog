@@ -9,7 +9,7 @@ const initial={week:1,kind:'back',cycle:1,library:[{id:1,name:'Тяга верх
    return false;
   }
  }
-}function session(){let k=key();if(!state.sessions[k]){let mult=state.week===7?.6:1+(state.week-1)*.025;state.sessions[k]={date:localDate(),finished:false,exercises:state.library.filter(e=>!e.deleted&&e.group===state.kind).map(e=>({id:e.id,weightMode:e.weightMode||(e.loadMode==='bodyweight'?'bodyweight':'total'),loadMode:e.loadMode,sets:Array.from({length:3},()=>({pw:e.loadMode==='bodyweight'?e.weight:Math.round(e.weight*mult*2)/2,pr:e.reps,fw:'',fr:'',done:false}))}))};}state.sessions[k].exercises.forEach(e=>{preparePlanLinks(e);e.sets.forEach(prepareSet)});return state.sessions[k]}function totals(s=session()){return s.exercises.reduce((a,e)=>{e.sets.forEach(x=>{a.plan+=effectiveLoad(e,x.pw)*x.pr;if(x.done){a.fact+=effectiveLoad(e,x.fw)*Number(x.fr);a.done++}a.count++});return a},{plan:0,fact:0,done:0,count:0})}function toast(t){$('#toast').textContent=t;$('#toast').style.display='block';setTimeout(()=>$('#toast').style.display='none',2800)}
+}function session(){let k=key();if(!state.sessions[k]){let mult=state.week===7?.6:1+(state.week-1)*.025;state.sessions[k]={date:localDate(),finished:false,exercises:state.library.filter(e=>!e.deleted&&e.group===state.kind).map(e=>({id:e.id,weightMode:e.weightMode||(e.loadMode==='bodyweight'?'bodyweight':'total'),loadMode:e.loadMode,sets:Array.from({length:3},()=>({pw:e.loadMode==='bodyweight'?e.weight:Math.round(e.weight*mult*2)/2,pr:e.reps,fw:'',fr:'',done:false}))}))};const last=latestCompletedWorkout(state.kind);if(last)state.sessions[k].exercises=last.exercises.filter(e=>!state.library.find(x=>x.id===e.id)?.deleted&&e.sets.some(x=>x.done)).map(e=>({...structuredClone(e),notes:'',sets:e.sets.filter(x=>x.done).map(x=>prepareSet({pw:x.fw,pr:x.fr,fw:x.fw,fr:x.fr,done:false,fwManual:false,frManual:false}))}));}state.sessions[k].exercises.forEach(e=>{preparePlanLinks(e);e.sets.forEach(prepareSet)});return state.sessions[k]}function totals(s=session()){return s.exercises.reduce((a,e)=>{e.sets.forEach(x=>{a.plan+=effectiveLoad(e,x.pw)*x.pr;if(x.done){a.fact+=effectiveLoad(e,x.fw)*Number(x.fr);a.done++}a.count++});return a},{plan:0,fact:0,done:0,count:0})}function toast(t){$('#toast').textContent=t;$('#toast').style.display='block';setTimeout(()=>$('#toast').style.display='none',2800)}
 function render(){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));let headings={planning:['Твій план на шість тижнів.','Шість тижнів редагуються прямо на екрані. Вага й повтори переходять далі за твоєю схемою.'],workout:['Кожен підхід має значення.','Плануй, тренуйся та спостерігай, як зростає твоя сила.'],progress:['Твоя сила в цифрах.','Кожне завершене тренування — ще один крок уперед.'],library:['Тільки твої вправи.','Невелика бібліотека. Жодного зайвого пошуку.'],cycle:['Ритм твого прогресу.','Шість тижнів наростання. Один тиждень відновлення.']};$('#app').innerHTML=`<div class="heading"><div><h1>${headings[tab][0]}</h1><p>${headings[tab][1]}</p></div><span class="pill">${tab==='planning'?'Макроплан · 6 тижнів':`Цикл ${state.cycle} · Тиждень ${state.week} із 7`}</span></div>`+({workout:workout,progress:progress,library:library,cycle:cycle,planning:planning}[tab])();save();renderRestTimer()}
 function savedSessionRecord(s){
  return state.history.find(h=>h.key===key()&&h.kind===state.kind&&h.date===s.date);
@@ -33,9 +33,36 @@ function selectedHistory(){return state.history.filter(h=>historyKinds.includes(
 let trendMode='cycle',trendCycle=null;
 function trendDate(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
 function mondayOf(date){const d=new Date(date+'T12:00:00');d.setDate(d.getDate()-((d.getDay()+6)%7));return d}
+function latestCompletedWorkout(kind){
+ return state.history.filter(h=>h.kind===kind&&h.exercises?.some(e=>e.sets.some(x=>x.done)))
+  .map((h,index)=>({h,index})).sort((a,b)=>b.h.date.localeCompare(a.h.date)||b.index-a.index)[0]?.h;
+}
+function migrateNovemberCycle(){
+ if(state.novemberCycleV1)return;
+ state.cycleStarts??={};state.cycleStarts[2]='2026-11-16';
+ for(const h of state.history){
+  if(Number(h.cycle)===1&&h.date>='2026-11-16'){
+   h.cycle=2;h.week=calendarCycleWeek(h);
+  }
+ }
+ if(Number(state.cycle)===1){
+  const today=localDate();
+  if(today>='2026-11-16'){
+   for(const kind of workoutKinds){
+    const oldSlot=state.cycle+'-'+state.week+'-'+kind,id=state.activeSessions?.[oldSlot]||oldSlot,session=state.sessions[id];
+    if(session&&session.date>='2026-11-16'){
+     const week=calendarCycleWeek({cycle:2,date:session.date});
+     state.activeSessions??={};state.activeSessions['2-'+week+'-'+kind]=id;
+    }
+   }
+   state.cycle=2;state.week=Math.min(7,calendarCycleWeek({cycle:2,date:today}));
+  }
+ }
+ state.novemberCycleV1=true;save();
+}
 function cycleWeekStart(cycle,today){
  const firstDate=state.history.filter(h=>Number(h.cycle)===Number(cycle)&&/^\d{4}-\d{2}-\d{2}$/.test(h.date)).map(h=>h.date).sort()[0];
- return mondayOf(firstDate||today);
+ return mondayOf(state.cycleStarts?.[cycle]||firstDate||today);
 }
 function calendarCycleWeek(h){
  const monday=mondayOf(h.date),first=cycleWeekStart(h.cycle,h.date);
@@ -202,17 +229,18 @@ function archiveCurrentWorkout(){
  if(i<0)state.history.push(record);else state.history[i]=record;
 }
 function startNewWorkout(){
- modal('<h2>Нове тренування</h2><p>'+title(state.kind)+'</p><p style="margin-top:12px">Виконаний результат збережеться в історії. План залишиться, відмітки виконання скинуться, дата буде сьогоднішня.</p><button class="primary" id="start-new-workout">Почати тренування</button><button class="secondary" onclick="document.querySelector(\'#dialog\').close()">Скасувати</button>');
+ modal('<h2>Нове тренування</h2><p>'+title(state.kind)+'</p><p style="margin-top:12px">Виконаний результат збережеться в історії. План візьме фактичні ваги й повтори останнього тренування цього типу, відмітки виконання скинуться, дата буде сьогоднішня.</p><button class="primary" id="start-new-workout">Почати тренування</button><button class="secondary" onclick="document.querySelector(\'#dialog\').close()">Скасувати</button>');
  $('#start-new-workout').onclick=()=>createNewWorkout();
 }
 function createNewWorkout(){
  stopRestTimer('workout-complete');clearTimerUndo();
  const previous=session();
  archiveCurrentWorkout();
- const exercises=previous.exercises.filter(e=>!state.library.find(x=>x.id===e.id)?.deleted).map(e=>({
+ const source=latestCompletedWorkout(state.kind)||previous;
+ const exercises=source.exercises.filter(e=>!state.library.find(x=>x.id===e.id)?.deleted&&(source===previous||e.sets.some(x=>x.done))).map(e=>({
    ...structuredClone(e),notes:'',
    weightMode:state.library.find(x=>x.id===e.id)?.weightMode||exerciseWeightMode(e),loadMode:(state.library.find(x=>x.id===e.id)?.weightMode||exerciseWeightMode(e))==='bodyweight'?'bodyweight':undefined,
-   sets:e.sets.map(x=>{const mode=state.library.find(y=>y.id===e.id)?.weightMode||exerciseWeightMode(e),w=x.pw*weightMultiplier(exerciseWeightMode(e))/weightMultiplier(mode);return prepareSet({pw:w,pr:x.pr,fw:w,fr:x.pr,done:false,fwManual:false,frManual:false})})
+   sets:e.sets.filter(x=>source===previous||x.done).map(x=>{const mode=state.library.find(y=>y.id===e.id)?.weightMode||exerciseWeightMode(e),w=(source===previous?x.pw:x.fw)*weightMultiplier(exerciseWeightMode(e))/weightMultiplier(mode),reps=source===previous?x.pr:x.fr;return prepareSet({pw:w,pr:reps,fw:w,fr:reps,done:false,fwManual:false,frManual:false})})
  }));
  state.workoutSequence=(state.workoutSequence||0)+1;
  const id=slot()+'-session-'+Date.now()+'-'+state.workoutSequence;
@@ -935,6 +963,7 @@ function newMacroPlan(){
  const copy=structuredClone(current);copy.id=id;copy.createdAt=new Date().toISOString();state.macroPlans[String(id)]=copy;planCycle=id;save();render();
 }
 
+migrateNovemberCycle();
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});render();
 
 function setFontSize(value){
