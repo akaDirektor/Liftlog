@@ -89,21 +89,38 @@ function workoutTiming(s){
  const startedAt=Number(s.startedAt),endedAt=s.finished&&s.endedAt?s.endedAt:Date.now();
  return startedAt>0&&endedAt>=startedAt?{startedAt,endedAt,durationSeconds:Math.round((endedAt-startedAt)/1000)}:{};
 }
+function historicalWorkoutSeconds(h){
+ const intervals=[];
+ for(const e of h.exercises||[])for(const set of e.sets||[]){
+  for(const prefix of ['work','rest']){
+   const logs=Array.isArray(set[prefix+'Log'])?set[prefix+'Log']:[];
+   const entries=[...logs,{startedAt:set[prefix+'StartedAt'],endedAt:set[prefix+'EndedAt']}];
+   for(const entry of entries){
+    const start=Number(entry.startedAt),end=Number(entry.endedAt);
+    if(Number.isFinite(start)&&start>0&&Number.isFinite(end)&&end>=start)intervals.push({start,end});
+   }
+  }
+ }
+ if(intervals.length)return Math.round((Math.max(...intervals.map(x=>x.end))-Math.min(...intervals.map(x=>x.start)))/1000);
+ const times=(h.exercises||[]).flatMap(e=>(e.sets||[]).flatMap(set=>['work','rest'].map(prefix=>measuredInterval(set,prefix)))).filter(x=>x!==null);
+ return times.length?times.reduce((sum,x)=>sum+x,0):null;
+}
 function workoutDuration(h){
  if(Number.isFinite(h.durationSeconds)&&h.durationSeconds>=0)return h.durationSeconds;
- return null;
+ return historicalWorkoutSeconds(h);
 }
 function weeklyDuration(w,records){
- const times=recordsInTrendWeek(records,w).map(workoutDuration).filter(x=>x!==null);
- return {seconds:times.reduce((sum,x)=>sum+x,0),count:times.length};
+ const measured=recordsInTrendWeek(records,w).map(h=>({seconds:workoutDuration(h),estimated:!Number.isFinite(h.durationSeconds)})).filter(x=>x.seconds!==null);
+ return {seconds:measured.reduce((sum,x)=>sum+x.seconds,0),count:measured.length,estimated:measured.some(x=>x.estimated)};
 }
+function weeklyDurationLabel(time){return (time.estimated?'≈ ':'')+durationLabel(time.seconds)}
 function durationLabel(seconds){return fmt(Math.round(seconds/60))+' хв'}
 function progressWeekBars(w,time,maxTime,ceiling){
  return '<div class="chart-slot duration-slot">'+
  '<div class="progress-bar-column"><small>'+ (w.count?fmt(w.fact)+' кг':'—')+'</small>'+
  (w.count?'<div class="chart-bar" style="height:'+Math.max(1,w.fact/ceiling*100)+'%" title="Тоннаж '+fmt(w.fact)+' кг"></div>':'')+'</div>'+
- '<div class="progress-bar-column"><small>'+(time.count?durationLabel(time.seconds):'—')+'</small>'+
- (time.count?'<div class="chart-bar duration-bar" style="height:'+Math.max(1,time.seconds/maxTime*100)+'%" title="Загальна тривалість '+durationLabel(time.seconds)+' · '+time.count+' із '+w.count+' тренувань із заміром"></div>':'')+'</div></div>';
+ '<div class="progress-bar-column"><small>'+(time.count?weeklyDurationLabel(time):'—')+'</small>'+
+ (time.count?'<div class="chart-bar duration-bar" style="height:'+Math.max(1,time.seconds/maxTime*100)+'%" title="Загальна тривалість '+weeklyDurationLabel(time)+' · '+time.count+' із '+w.count+' тренувань із заміром"></div>':'')+'</div></div>';
 }
 function progressCharts(){
  const selected=selectedHistory(),cycle=trendCycle??state.cycle,weeks=trendWeeks(selected),peak=Math.max(1,...weeks.map(x=>x.fact)),ceiling=Math.ceil(peak/1000)*1000;
@@ -114,10 +131,10 @@ function progressCharts(){
  return '<div class="grid"><section class="card"><div class="trend-heading"><div><h2>Динаміка за 6 тижнів</h2><p>'+esc(historySelectionLabel())+'</p></div><div class="trend-controls"><select aria-label="Період графіка" onchange="trendMode=this.value;render()"><option value="cycle" '+(trendMode==='cycle'?'selected':'')+'>Шеститижневий цикл</option><option value="recent" '+(trendMode==='recent'?'selected':'')+'>Останні 6 календарних тижнів</option></select>'+
  (trendMode==='cycle'?'<select aria-label="Цикл графіка" onchange="trendCycle=Number(this.value);render()">'+cycles.map(c=>'<option value="'+c+'" '+(Number(cycle)===c?'selected':'')+'>Цикл '+c+'</option>').join('')+'</select>':'')+'</div></div>'+
  '<div class="trend-caption">'+(trendMode==='cycle'?'Тижні 1–6 циклу '+cycle+'. Тиждень 7 — полегшений; його записи залишаються в історії.':'Тижні від понеділка до неділі, включно з поточним.')+'</div>'+
- '<div class="progress-legend"><span>🟩 Тоннаж · кг</span><span>🟦 Тривалість · хв</span></div><p class="trend-caption">Окремі шкали висоти: тоннаж до '+fmt(ceiling)+' кг, час до '+durationLabel(maxTime)+'. Час за тиждень — сума вибраних тренувань від початку до завершення, включно з відпочинком.</p>'+
+ '<div class="progress-legend"><span>🟩 Тоннаж · кг</span><span>🟦 Тривалість · хв</span></div><p class="trend-caption">Окремі шкали висоти: тоннаж до '+fmt(ceiling)+' кг, час до '+durationLabel(maxTime)+'. Час за тиждень — сума вибраних тренувань, включно з відпочинком. ≈ — тривалість відновлена зі старих замірів таймера.</p>'+
  '<div class="tonnage-chart" role="img" aria-label="Тоннаж і тривалість за шість тижнів"><div class="chart-columns">'+weeks.map((w,i)=>'<div class="chart-week '+(w.current?'is-current':'')+'">'+progressWeekBars(w,times[i],maxTime,ceiling)+'<b>'+w.label+'</b><small>'+(w.dateLabel||'')+(w.current?' · зараз':'')+'</small><small>'+(w.count?w.count+' трен.':'Немає даних')+'</small><small>'+(times[i].count<w.count?'Час: '+times[i].count+' із '+w.count+' замірів':'')+'</small></div>').join('')+'</div></div>'+
  '<div class="trend-insight">'+(canCompare?'<b>'+(delta>=0?'+':'')+fmt(delta)+'%</b> · '+esc(last.label)+' проти '+esc(first.label)+'. Порівняння записаного тоннажу; неповні тижні можуть давати нижчу суму.':'Для оцінки динаміки потрібні записи щонайменше за два тижні. Порожні тижні не вважаються нульовим результатом.')+'</div>'+
- '<table class="wide-table"><tr><th>ТИЖДЕНЬ</th><th>ТРЕНУВАНЬ</th><th>ФАКТ, КГ</th><th>ТРИВАЛІСТЬ</th></tr>'+weeks.map((w,i)=>'<tr><td>'+w.label+(w.dateLabel?' · '+w.dateLabel:'')+'</td><td>'+w.count+'</td><td>'+(w.count?'<b>'+fmt(w.fact)+'</b>':'—')+'</td><td>'+(times[i].count?durationLabel(times[i].seconds):'—')+'</td></tr>').join('')+'</table></section>'+
+ '<table class="wide-table"><tr><th>ТИЖДЕНЬ</th><th>ТРЕНУВАНЬ</th><th>ФАКТ, КГ</th><th>ТРИВАЛІСТЬ</th></tr>'+weeks.map((w,i)=>'<tr><td>'+w.label+(w.dateLabel?' · '+w.dateLabel:'')+'</td><td>'+w.count+'</td><td>'+(w.count?'<b>'+fmt(w.fact)+'</b>':'—')+'</td><td>'+(times[i].count?weeklyDurationLabel(times[i]):'—')+'</td></tr>').join('')+'</table></section>'+
  '<section class="card history-summary" style="align-self:start"><span class="eyebrow">СУМАРНИЙ ТОННАЖ · ЗА ВЕСЬ ЧАС</span><div class="big">'+fmt(selected.reduce((s,h)=>s+Number(h.fact||0),0))+' <span>кг</span></div><p>'+esc(historySelectionLabel())+'</p><div class="statline"><span>За вибрані 6 тижнів</span><b>'+fmt(windowSum)+' кг</b></div><div class="statline"><span>Тренувань за весь час</span><b>'+selected.length+'</b></div></section></div>';
 }
 function cycle(){return `<section class="card"><div class="row"><div><h2>Цикл ${state.cycle} · 6 + 1</h2><p style="font-size:12px">Типи тренувань: спина + біцепс, груди + трицепс, ноги + плечі.</p></div><span class="badge">Тиждень ${state.week}</span></div><div class="cycle-grid">${Array.from({length:7},(_,i)=>`<button class="cycle-box ${state.week===i+1?'active':''}" onclick="setWeek(${i+1})"><span class="eyebrow">ТИЖДЕНЬ ${i+1}</span><b>${i===6?'−40%':'+'+i*2.5+'%'}</b><small>${i===6?'Відновлення':'Від базової ваги'}</small></button>`).join('')}</div><div class="note">Це початкова схема для перегляду: +2,5% від базової ваги щотижня, на 7-му тижні — 60% базової ваги. План будь-якого підходу можна змінити вручну: додати вагу або повтори. Наступний цикл починається з базових значень бібліотеки — їх можна оновити під свій прогрес.</div><button class="secondary" style="margin-top:22px" onclick="nextCycle()">Почати наступний цикл →</button></section>`}function nextCycle(){modal(`<h2>Новий цикл</h2><p>Почати цикл ${state.cycle+1} з першого тижня? Попередні тренування залишаться в історії.</p><button class="primary" id="next">Почати цикл</button><button class="secondary" onclick="$('#dialog').close()">Скасувати</button>`);$('#next').onclick=()=>{state.cycle++;state.week=1;$('#dialog').close();render()}}
