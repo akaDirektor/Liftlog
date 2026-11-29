@@ -19,7 +19,7 @@ function exercise(e,i){let info=state.library.find(x=>x.id===e.id);return `<div 
 function change(i,j,k,el){let v=el.value===''?'':Number(el.value);if(v!==''&&(!Number.isFinite(v)||v<Number(el.min||0)||v>Number(el.max)||(k[1]==='r'&&!Number.isInteger(v)))){el.value=session().exercises[i].sets[j][k];toast('Перевір значення');return}let x=session().exercises[i].sets[j];x[k]=v;if(x.done&&(x.fr===''||x.fw===''))x.done=false;session().finished=false;save();refreshTotals()}
 function refreshTotals(){let t=totals();$('#fact-total').innerHTML=`${fmt(t.fact)} <span>кг</span>`;$('#plan-total').textContent=`із ${fmt(t.plan)} кг за планом`;$('#bar').style.width=(Math.min(100,t.fact/t.plan*100)||0)+'%';$('#set-count').textContent=`${t.done} із ${t.count} підходів`;$('#percent').textContent=(Math.round(t.fact/t.plan*100)||0)+'% плану';refreshExerciseVolumes()}
 function toggleSet(i,j){let x=session().exercises[i].sets[j];if(!x.done&&(x.fw===''||x.fr===''||Number(x.fr)<=0)){toast('Вкажи фактичну вагу та кількість повторів');return}x.done=!x.done;if(x.done)startRestTimer(i,j);else if(state.restTimer?.setId===x.restTimerId)dismissRestTimer();session().finished=false;render()}function addSet(i){let a=session().exercises[i].sets;a.push({...a.at(-1),fw:'',fr:'',done:false});render()}function setKind(k){state.kind=k;render()}function setWeek(w){state.week=w;render()}
-function finish(){stopRestTimer('workout-complete');clearTimerUndo();let s=session(),t=totals();if(!t.done){toast('Спочатку запиши та відміть виконані підходи');return}let record={key:key(),kind:state.kind,week:state.week,cycle:state.cycle,date:s.date,...t,notes:s.notes||'',exercises:snapshotExercises(s.exercises)};let i=state.history.findIndex(h=>h.key===key());if(i<0)state.history.push(record);else state.history[i]=record;s.finished=true;state.restTimer=null;clearTimerUndo();render();toast(t.done<t.count?'Збережено частково виконане тренування':'Тренування збережено. Гарна робота!')}
+function finish(){stopRestTimer('workout-complete');clearTimerUndo();let s=session(),t=totals();if(!t.done){toast('Спочатку запиши та відміть виконані підходи');return}let record={key:key(),kind:state.kind,week:state.week,cycle:state.cycle,date:s.date,...workoutTiming(s),...t,notes:s.notes||'',exercises:snapshotExercises(s.exercises)};let i=state.history.findIndex(h=>h.key===key());if(i<0)state.history.push(record);else state.history[i]=record;Object.assign(s,workoutTiming(s));s.finished=true;state.restTimer=null;clearTimerUndo();render();toast(t.done<t.count?'Збережено частково виконане тренування':'Тренування збережено. Гарна робота!')}
 function library(){return `<div class="card"><div class="row"><div><h2>Моя бібліотека</h2><p style="font-size:12px">Твоя бібліотека: додавай, редагуй і видаляй непотрібні вправи.</p></div><button class="secondary" onclick="editExercise()">＋ Своя вправа</button></div>${state.library.filter(e=>!e.deleted).map(e=>`<div class="library-row"><div><b>${esc(e.name)}</b><small>${title(e.group)} · ${weightModeLabel(e.weightMode||(e.loadMode==='bodyweight'?'bodyweight':'total'))} · ${e.weight} кг × ${e.reps}</small></div><div class="library-actions"><button onclick="editExercise(${e.id})">Редагувати ↗</button><button class="danger" onclick="deleteLibraryExercise(${e.id})">Видалити</button></div></div>`).join('')}</div>`}
 function modal(html){$('#dialog').innerHTML=html;$('#dialog').showModal()}function editExercise(id){let e=state.library.find(e=>e.id===id);modal(`<h2>${e?'Редагувати':'Нова'} вправа</h2><form id="libform"><input name="name" aria-label="Назва вправи" placeholder="Назва вправи" required maxlength="100" value="${esc(e?.name||'')}"><select name="group">${workoutKinds.map(kind=>`<option value="${kind}" ${e?.group===kind?'selected':''}>${title(kind)}</option>`).join('')}</select><label>Облік ваги<select name="weightMode">${weightModeOptions(e?.weightMode||(e?.loadMode==='bodyweight'?'bodyweight':'total'))}</select></label><label>Базова вага, кг (для гантелей — однієї)<input name="weight" type="number" min="${e?.loadMode==='bodyweight'?-300:0}" max="1000" step="0.5" required value="${e?.weight??20}"></label><label>Повторів<input name="reps" type="number" min="1" max="200" required value="${e?.reps||12}"></label><small>Дві гантелі / дві сторони: вводь вагу однієї гантелі й повтори на сторону, тоннаж ×2. Історичні записи не змінюються. Базова вага має відповідати вибраному способу обліку.</small><button class="primary">Зберегти</button><button type="button" class="secondary" onclick="$('#dialog').close()">Скасувати</button></form>`);$('#libform').onsubmit=ev=>{ev.preventDefault();let d=new FormData(ev.target),obj={id:id||Date.now(),...e,name:d.get('name').trim(),group:d.get('group'),weightMode:d.get('weightMode'),loadMode:d.get('weightMode')==='bodyweight'?'bodyweight':undefined,weight:+d.get('weight'),reps:+d.get('reps')};if(!obj.name)return;let idx=state.library.findIndex(e=>e.id===id);if(idx<0)state.library.push(obj);else state.library[idx]=obj;$('#dialog').close();render()}}
 function chooseExercise(callback){if(!state.library.some(e=>!e.deleted)){toast('Бібліотека порожня. Додай свою вправу в «Мої вправи».');return}modal(`<h2>Обери зі своїх вправ</h2><select id="choice">${state.library.filter(e=>!e.deleted).map(e=>`<option value="${e.id}">${esc(e.name)}</option>`).join('')}</select><button class="primary" id="choose">Обрати</button><button class="secondary" onclick="$('#dialog').close()">Скасувати</button>`);$('#choose').onclick=()=>{callback(state.library.find(e=>e.id===Number($('#choice').value)));$('#dialog').close();render()}}function newExercise(e){return {id:e.id,weightMode:e.weightMode||(e.loadMode==='bodyweight'?'bodyweight':'total'),loadMode:e.loadMode,sets:Array.from({length:3},()=>({pw:e.weight,pr:e.reps,fw:'',fr:'',done:false}))}}function replaceExercise(i){chooseExercise(e=>{session().exercises[i]=newExercise(e);session().finished=false})}function addExercise(){chooseExercise(e=>{session().exercises.push(newExercise(e));session().finished=false})}
@@ -85,17 +85,39 @@ function trendWeeks(selected,mode=trendMode,cycle=trendCycle??state.cycle,today=
  });
  return weeks;
 }
+function workoutTiming(s){
+ const startedAt=Number(s.startedAt),endedAt=s.finished&&s.endedAt?s.endedAt:Date.now();
+ return startedAt>0&&endedAt>=startedAt?{startedAt,endedAt,durationSeconds:Math.round((endedAt-startedAt)/1000)}:{};
+}
+function workoutDuration(h){
+ if(Number.isFinite(h.durationSeconds)&&h.durationSeconds>=0)return h.durationSeconds;
+ return null;
+}
+function weeklyDuration(w,records){
+ const times=recordsInTrendWeek(records,w).map(workoutDuration).filter(x=>x!==null);
+ return {seconds:times.reduce((sum,x)=>sum+x,0),count:times.length};
+}
+function durationLabel(seconds){return fmt(Math.round(seconds/60))+' хв'}
+function progressWeekBars(w,time,maxTime,ceiling){
+ return '<div class="chart-slot duration-slot">'+
+ '<div class="progress-bar-column"><small>'+ (w.count?fmt(w.fact)+' кг':'—')+'</small>'+
+ (w.count?'<div class="chart-bar" style="height:'+Math.max(1,w.fact/ceiling*100)+'%" title="Тоннаж '+fmt(w.fact)+' кг"></div>':'')+'</div>'+
+ '<div class="progress-bar-column"><small>'+(time.count?durationLabel(time.seconds):'—')+'</small>'+
+ (time.count?'<div class="chart-bar duration-bar" style="height:'+Math.max(1,time.seconds/maxTime*100)+'%" title="Загальна тривалість '+durationLabel(time.seconds)+' · '+time.count+' із '+w.count+' тренувань із заміром"></div>':'')+'</div></div>';
+}
 function progressCharts(){
  const selected=selectedHistory(),cycle=trendCycle??state.cycle,weeks=trendWeeks(selected),peak=Math.max(1,...weeks.map(x=>x.fact)),ceiling=Math.ceil(peak/1000)*1000;
+ const times=weeks.map(w=>weeklyDuration(w,selected)),maxTime=Math.max(60,...times.map(t=>t.seconds));
  const cycles=[...new Set([state.cycle,...state.history.map(h=>Number(h.cycle))])].sort((a,b)=>a-b);
  const observed=weeks.filter(w=>w.count),first=observed[0],last=observed.at(-1),canCompare=observed.length>=2&&first.fact>0;
  const delta=canCompare?(last.fact-first.fact)/first.fact*100:null,windowSum=weeks.reduce((s,w)=>s+w.fact,0);
  return '<div class="grid"><section class="card"><div class="trend-heading"><div><h2>Динаміка за 6 тижнів</h2><p>'+esc(historySelectionLabel())+'</p></div><div class="trend-controls"><select aria-label="Період графіка" onchange="trendMode=this.value;render()"><option value="cycle" '+(trendMode==='cycle'?'selected':'')+'>Шеститижневий цикл</option><option value="recent" '+(trendMode==='recent'?'selected':'')+'>Останні 6 календарних тижнів</option></select>'+
  (trendMode==='cycle'?'<select aria-label="Цикл графіка" onchange="trendCycle=Number(this.value);render()">'+cycles.map(c=>'<option value="'+c+'" '+(Number(cycle)===c?'selected':'')+'>Цикл '+c+'</option>').join('')+'</select>':'')+'</div></div>'+
  '<div class="trend-caption">'+(trendMode==='cycle'?'Тижні 1–6 циклу '+cycle+'. Тиждень 7 — полегшений; його записи залишаються в історії.':'Тижні від понеділка до неділі, включно з поточним.')+'</div>'+
- '<div class="tonnage-chart" role="img" aria-label="Тоннаж за шість тижнів у кілограмах"><div class="chart-axis"><span>'+fmt(ceiling)+' кг</span><span>'+fmt(ceiling/2)+'</span><span>0</span></div><div class="chart-columns">'+weeks.map(w=>'<div class="chart-week '+(w.current?'is-current':'')+'"><div class="chart-slot">'+(w.count?'<span class="chart-value">'+fmt(w.fact)+'</span><div class="chart-bar" style="height:'+Math.max(1,w.fact/ceiling*100)+'%" title="'+esc(w.label+(w.start?' '+w.start+' — '+w.end:''))+': '+fmt(w.fact)+' кг · '+w.count+' тренувань"></div>':'<span class="chart-no-data">—</span>')+'</div><b>'+w.label+'</b><small>'+(w.dateLabel||'')+(w.current?' · зараз':'')+'</small><small>'+(w.count?w.count+' трен.':'Немає даних')+'</small></div>').join('')+'</div></div>'+
+ '<div class="progress-legend"><span>🟩 Тоннаж · кг</span><span>🟦 Тривалість · хв</span></div><p class="trend-caption">Окремі шкали висоти: тоннаж до '+fmt(ceiling)+' кг, час до '+durationLabel(maxTime)+'. Час за тиждень — сума вибраних тренувань від початку до завершення, включно з відпочинком.</p>'+
+ '<div class="tonnage-chart" role="img" aria-label="Тоннаж і тривалість за шість тижнів"><div class="chart-columns">'+weeks.map((w,i)=>'<div class="chart-week '+(w.current?'is-current':'')+'">'+progressWeekBars(w,times[i],maxTime,ceiling)+'<b>'+w.label+'</b><small>'+(w.dateLabel||'')+(w.current?' · зараз':'')+'</small><small>'+(w.count?w.count+' трен.':'Немає даних')+'</small><small>'+(times[i].count<w.count?'Час: '+times[i].count+' із '+w.count+' замірів':'')+'</small></div>').join('')+'</div></div>'+
  '<div class="trend-insight">'+(canCompare?'<b>'+(delta>=0?'+':'')+fmt(delta)+'%</b> · '+esc(last.label)+' проти '+esc(first.label)+'. Порівняння записаного тоннажу; неповні тижні можуть давати нижчу суму.':'Для оцінки динаміки потрібні записи щонайменше за два тижні. Порожні тижні не вважаються нульовим результатом.')+'</div>'+
- '<table class="wide-table"><tr><th>ТИЖДЕНЬ</th><th>ТРЕНУВАНЬ</th><th>ФАКТ, КГ</th></tr>'+weeks.map(w=>'<tr><td>'+w.label+(w.dateLabel?' · '+w.dateLabel:'')+'</td><td>'+w.count+'</td><td>'+(w.count?'<b>'+fmt(w.fact)+'</b>':'—')+'</td></tr>').join('')+'</table></section>'+
+ '<table class="wide-table"><tr><th>ТИЖДЕНЬ</th><th>ТРЕНУВАНЬ</th><th>ФАКТ, КГ</th><th>ТРИВАЛІСТЬ</th></tr>'+weeks.map((w,i)=>'<tr><td>'+w.label+(w.dateLabel?' · '+w.dateLabel:'')+'</td><td>'+w.count+'</td><td>'+(w.count?'<b>'+fmt(w.fact)+'</b>':'—')+'</td><td>'+(times[i].count?durationLabel(times[i].seconds):'—')+'</td></tr>').join('')+'</table></section>'+
  '<section class="card history-summary" style="align-self:start"><span class="eyebrow">СУМАРНИЙ ТОННАЖ · ЗА ВЕСЬ ЧАС</span><div class="big">'+fmt(selected.reduce((s,h)=>s+Number(h.fact||0),0))+' <span>кг</span></div><p>'+esc(historySelectionLabel())+'</p><div class="statline"><span>За вибрані 6 тижнів</span><b>'+fmt(windowSum)+' кг</b></div><div class="statline"><span>Тренувань за весь час</span><b>'+selected.length+'</b></div></section></div>';
 }
 function cycle(){return `<section class="card"><div class="row"><div><h2>Цикл ${state.cycle} · 6 + 1</h2><p style="font-size:12px">Типи тренувань: спина + біцепс, груди + трицепс, ноги + плечі.</p></div><span class="badge">Тиждень ${state.week}</span></div><div class="cycle-grid">${Array.from({length:7},(_,i)=>`<button class="cycle-box ${state.week===i+1?'active':''}" onclick="setWeek(${i+1})"><span class="eyebrow">ТИЖДЕНЬ ${i+1}</span><b>${i===6?'−40%':'+'+i*2.5+'%'}</b><small>${i===6?'Відновлення':'Від базової ваги'}</small></button>`).join('')}</div><div class="note">Це початкова схема для перегляду: +2,5% від базової ваги щотижня, на 7-му тижні — 60% базової ваги. План будь-якого підходу можна змінити вручну: додати вагу або повтори. Наступний цикл починається з базових значень бібліотеки — їх можна оновити під свій прогрес.</div><button class="secondary" style="margin-top:22px" onclick="nextCycle()">Почати наступний цикл →</button></section>`}function nextCycle(){modal(`<h2>Новий цикл</h2><p>Почати цикл ${state.cycle+1} з першого тижня? Попередні тренування залишаться в історії.</p><button class="primary" id="next">Почати цикл</button><button class="secondary" onclick="$('#dialog').close()">Скасувати</button>`);$('#next').onclick=()=>{state.cycle++;state.week=1;$('#dialog').close();render()}}
@@ -224,7 +246,7 @@ function localDate(){const d=new Date();return [d.getFullYear(),String(d.getMont
 function archiveCurrentWorkout(){
  const s=session();if(savedSessionRecord(s))return;
  const t=totals(s);if(!t.done)return;
- const record={key:key(),kind:state.kind,week:state.week,cycle:state.cycle,date:s.date,...t,exercises:structuredClone(s.exercises)};
+ const record={key:key(),kind:state.kind,week:state.week,cycle:state.cycle,date:s.date,...workoutTiming(s),...t,exercises:structuredClone(s.exercises)};
  const i=state.history.findIndex(h=>h.key===key());
  if(i<0)state.history.push(record);else state.history[i]=record;
 }
@@ -245,7 +267,7 @@ function createNewWorkout(){
  state.workoutSequence=(state.workoutSequence||0)+1;
  const id=slot()+'-session-'+Date.now()+'-'+state.workoutSequence;
  state.activeSessions??={};state.activeSessions[slot()]=id;
- state.sessions[id]={date:localDate(),finished:false,exercises};
+ state.sessions[id]={date:localDate(),startedAt:Date.now(),finished:false,exercises};
  save();$('#dialog').close();render();toast('Нове тренування готове. Попередній результат збережено.');
 }
 function removeWorkoutExercise(i){
@@ -262,7 +284,7 @@ function preserveHistoryBackup(){
 function progress(){
  const rows=state.history.map((h,index)=>({h,index})).filter(({h})=>historyKinds.includes(h.kind)).sort((a,b)=>b.h.date.localeCompare(a.h.date)||b.index-a.index);
  const filters='<div class="split history-filters" role="group" aria-label="Типи тренувань в історії">'+workoutKinds.map(kind=>'<button class="'+(historyKinds.includes(kind)?'selected':'')+'" aria-pressed="'+historyKinds.includes(kind)+'" onclick="toggleHistoryKind(\''+kind+'\')">'+(historyKinds.includes(kind)?'✓ ':'')+title(kind)+'</button>').join('')+'</div>';
- return filters+progressCharts()+timeAnalytics()+'<section class="card"><div class="row"><div><h2>Історія тренувань</h2><p>'+esc(historySelectionLabel())+' · '+rows.length+' записів</p></div><button class="secondary" onclick="downloadBackup()">Завантажити резервну копію</button></div>'+
+ return filters+progressCharts()+'<section class="card"><div class="row"><div><h2>Історія тренувань</h2><p>'+esc(historySelectionLabel())+' · '+rows.length+' записів</p></div><button class="secondary" onclick="downloadBackup()">Завантажити резервну копію</button></div>'+
  (rows.length?'<div class="history-list">'+rows.map(({h,index})=>'<button class="history-entry" onclick="showWorkoutHistory('+index+')"><span><b>'+esc(title(h.kind))+'</b><small>'+esc(h.date)+' · Цикл '+h.cycle+' · Тиждень '+calendarCycleWeek(h)+'</small></span><span><b>'+fmt(h.fact)+' кг</b><small>'+h.done+' підходів · Деталі →</small></span></button>').join('')+'</div>':'<p style="margin-top:20px">'+(historyKinds.length?'Немає збережених результатів для вибраних тренувань.':'Вибери один або кілька типів тренувань.')+'</p>')+'</section>';
 }
 
@@ -417,6 +439,7 @@ function tickRestTimer(now=Date.now()){
  if(bar)bar.style.width=Math.min(100,elapsed/target*100)+'%';
 }
 function startRestTimer(i,j){
+ session().startedAt??=Date.now();
  state.timerPanelDismissed=false;
  const pending=state.restTimer,marked=session().exercises[i].sets[j];
  if(pending?.phase==='work'&&pending.status!=='stopped')pending.workSetId=marked.timerUndoId;
@@ -634,7 +657,7 @@ function renderWorkStatus(){
  host.innerHTML=active?'<span><b>'+(t.running?'● Підхід виконується':'Ⅱ Замір підходу на паузі')+'</b> · '+esc(t.workExercise||'Вправа')+' · підхід '+(t.workSetNumber||'—')+'<small>Введи вагу й повтори та постав ✓ — почнеться відпочинок.</small></span><div><button type="button" onclick="pauseRestTimer()">'+(t.running?'Повна пауза':'Продовжити')+'</button><button type="button" onclick="undoTimerAction()">↶ Скасувати</button></div>':'';
 }
 function beginWorkTimer(){
- session();
+ session().startedAt??=Date.now();
  return runTimerAction('початок заміру підходу',()=>{
  if(state.restTimer?.phase==='work'&&state.restTimer.status!=='stopped'){toast('Замір підходу вже триває');return}
  if(state.restTimer&&state.restTimer.status!=='stopped'){switchChessPhase();return}
@@ -658,59 +681,10 @@ function measuredInterval(set,prefix){
  const seconds=Number(set[prefix+'Seconds']);
  return set[prefix+'Status']==='stopped'&&Number.isFinite(seconds)&&seconds>0?seconds:null;
 }
-function emptyTimeStats(){return {done:0,workSets:0,restSets:0,pairedSets:0,workSeconds:0,restSeconds:0,pairedSeconds:0,pairedVolume:0,repetitions:0}}
-function addTimeStats(a,b){for(const key of Object.keys(a))a[key]+=b[key];return a}
-function workoutTimeStats(h){
- const stats=emptyTimeStats();
- for(const e of h.exercises||[])for(const set of e.sets||[]){
-  if(!set.done)continue;
-  stats.done++;
-  const work=measuredInterval(set,'work'),rest=measuredInterval(set,'rest');
-  if(work!==null){
-   stats.workSets++;stats.workSeconds+=work;
-   const sides=['sides','pairSides'].includes(exerciseWeightMode(e))?2:1;
-   stats.repetitions+=(Number(set.fr)||0)*sides;
-  }
-  if(rest!==null){stats.restSets++;stats.restSeconds+=rest}
-  if(work!==null&&rest!==null){stats.pairedSets++;stats.pairedSeconds+=work+rest;stats.pairedVolume+=setVolume(e,set).fact}
- }
- return stats;
-}
-function displayDuration(seconds){return seconds===null?'—':restClock(Math.round(seconds)*1000)}
-function timeStatsValues(s){return {
- work:s.workSets?s.workSeconds/s.workSets:null,
- rest:s.restSets?s.restSeconds/s.restSets:null,
- density:s.pairedSeconds?s.pairedVolume/(s.pairedSeconds/60):null,
- reps:s.workSeconds?s.repetitions/(s.workSeconds/60):null
-}}
 function recordInTrendWeek(h,w){
  return (w.cycle===null||Number(h.cycle)===w.cycle)&&h.date>=w.start&&h.date<=w.end;
 }
 function recordsInTrendWeek(records,w){return records.filter(h=>recordInTrendWeek(h,w))}
-function analyticsBars(weeks,series){
- const max=Math.max(1,...weeks.flatMap(w=>series.map(s=>w.values[s.key]??0)));
- return '<div class="analytics-chart">'+weeks.map(w=>'<div class="analytics-week"><div class="analytics-bars">'+series.map(s=>{
- const value=w.values[s.key];
- return '<div class="analytics-bar-column"><small>'+(value===null?'—':s.duration?displayDuration(value):fmt(value))+'</small><div class="analytics-bar-space">'+(value===null?'<span>—</span>':'<i class="'+s.className+'" style="height:'+Math.max(1,value/max*100)+'%" title="'+esc(w.label+' · '+s.name)+': '+(s.duration?displayDuration(value):fmt(value))+'"></i>')+'</div></div>';
- }).join('')+'</div><b>'+w.label+'</b><small>'+(w.dateLabel||'')+'</small></div>').join('')+'</div>';
-}
-function timeAnalytics(){
- const selected=selectedHistory(),weeks=trendWeeks(selected),records=weeks.flatMap(w=>recordsInTrendWeek(selected,w));
- const summary=records.reduce((s,h)=>addTimeStats(s,workoutTimeStats(h)),emptyTimeStats()),v=timeStatsValues(summary);
- const points=weeks.map(w=>{const s=recordsInTrendWeek(selected,w).reduce((sum,h)=>addTimeStats(sum,workoutTimeStats(h)),emptyTimeStats());return {...w,stats:s,values:timeStatsValues(s)}});
- const perWorkout=records.map(h=>({h,stats:workoutTimeStats(h)})).sort((a,b)=>b.h.date.localeCompare(a.h.date));
- return '<section class="card time-analytics"><h2>Час і щільність тренувань</h2><p>Той самий період із шести тижнів і вибрані типи тренувань.</p><div class="time-metrics">'+
- '<div><small>Середній відпочинок</small><b>'+displayDuration(v.rest)+'</b><small>'+summary.restSets+' із '+summary.done+' підходів із заміром відпочинку</small></div>'+
- '<div><small>Середній підхід</small><b>'+displayDuration(v.work)+'</b><small>'+summary.workSets+' із '+summary.done+' підходів із заміром роботи</small></div>'+
- '<div><small>Щільність роботи</small><b>'+(v.density===null?'—':fmt(v.density)+' кг/хв')+'</b><small>'+summary.pairedSets+' підходів із заміром роботи й відпочинку</small></div>'+
- '<div><small>Темп повторів</small><b>'+(v.reps===null?'—':fmt(v.reps)+' / хв')+'</b><small>За хвилину роботи; дві сторони враховані</small></div></div>'+
- '<div class="analytics-sections"><section><h3>Середній час: підхід і відпочинок</h3><div class="chart-legend"><span>🟦 Підхід</span><span>🟩 Відпочинок</span></div>'+analyticsBars(points,[{key:'work',name:'Середній підхід',duration:true,className:'work-bar'},{key:'rest',name:'Середній відпочинок',duration:true,className:'rest-bar'}])+'</section>'+
- '<section><h3>Тоннаж за хвилину · кг/хв</h3><p>Час роботи + відпочинок лише для підходів із обома замірами.</p>'+analyticsBars(points,[{key:'density',name:'Кг за хвилину',duration:false,className:'density-bar'}])+'</section></div>'+
- '<p class="analytics-note">Повну паузу виключено. Відпочинок понад 2:30 враховано. Відсутній або нульовий замір не вважається нульовим результатом. Старі тренування без таймера залишаються без часових показників. Кг/хв показує щільність роботи, а не якість тренування.</p>'+
- (perWorkout.length?'<details class="time-workout-details"><summary>Часова статистика за кожне тренування</summary><div class="time-table-scroll"><table class="wide-table"><tr><th>ДАТА / ТРЕНУВАННЯ</th><th>ПАУЗА</th><th>ПІДХІД</th><th>КГ/ХВ</th><th>ПОВТ./ХВ</th><th>ЗАМІРИ</th></tr>'+perWorkout.map(({h,stats})=>{const v=timeStatsValues(stats);return '<tr><td>'+esc(h.date)+'<small>'+esc(title(h.kind))+'</small></td><td>'+displayDuration(v.rest)+'</td><td>'+displayDuration(v.work)+'</td><td>'+(v.density===null?'—':fmt(v.density))+'</td><td>'+(v.reps===null?'—':fmt(v.reps))+'</td><td>Робота '+stats.workSets+'/'+stats.done+'<small>Відпочинок '+stats.restSets+'/'+stats.done+'</small></td></tr>'}).join('')+'</table></div></details>':'')+'</section>';
-}
-
-
 function cleanupFinishedTimer(){
  const last=state.timerUndoStack?.at(-1);
  const owner=state.restTimer?.workoutKey||last?.timer?.workoutKey;
