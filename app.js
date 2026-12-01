@@ -512,13 +512,13 @@ function renderRestTimer(){
  if(!t){host.innerHTML=state.timerUndoStack?.length?'<b>Таймер закритий</b><button class="rest-undo" onclick="undoTimerAction()">↶ Скасувати останню дію</button>':'';host.classList.remove('rest-fullscreen','rest-docked');host.style.removeProperty('--rest-left');host.style.removeProperty('--rest-width');return}
  const target=(t.targetSeconds||150)*1000,elapsed=restElapsed(t),stopped=t.status==='stopped',overtime=elapsed>=target;
  const dock=window.innerWidth>1000&&tab==='workout'&&!t.minimized;
- const full=window.innerWidth<=1000&&t.mobileExpanded&&!t.minimized&&!stopped;
+ const full=false;
  host.classList.toggle('rest-fullscreen',full);host.classList.toggle('rest-docked',dock);
  host.dataset.status=stopped?'stopped':!t.running?'paused':t.phase==='work'?'working':overtime?'overtime':'running';
  const work=t.phase==='work';host.dataset.phase=work?'work':'rest';
  const label=stopped?'Відлік завершено':!t.running?'Повна пауза':work?'Підхід виконується':overtime?'Час вийшов — відпочинок триває':'Відпочинок';
  host.innerHTML='<div class="rest-timer-inner"><div class="rest-timer-heading"><b>'+label+'</b><button type="button" aria-label="Закрити таймер" onclick="dismissRestTimer()">×</button>'+
- (stopped?'<button type="button" aria-label="Закрити таймер" onclick="dismissRestTimer()">×</button>':(full||dock)?'<button type="button" aria-label="Згорнути таймер без зупинки" onclick="minimizeRestTimer()">↙ Згорнути</button>':'<button type="button" aria-label="Розгорнути таймер" onclick="expandRestTimer()">↗ Розгорнути</button>')+
+ (stopped?'<button type="button" aria-label="Закрити таймер" onclick="dismissRestTimer()">×</button>':(full||dock)?'<button type="button" aria-label="Згорнути таймер без зупинки" onclick="minimizeRestTimer()">↙ Згорнути</button>':'<button type="button" aria-label="Показати таймер" onclick="expandRestTimer()">Показати</button>')+
  '</div><small>'+esc(t.phase==='work'?(t.workExercise||t.exercise):t.exercise)+' · '+(t.phase==='work'?'підхід ':'після підходу ')+(t.phase==='work'?(t.workSetNumber||'—'):t.setNumber)+'</small>'+
  '<div class="rest-timer-clock" id="rest-clock" role="timer" aria-label="Таймер відпочинку">'+restDisplay(t)+'</div>'+
  '<div id="rest-elapsed" class="rest-elapsed">Загальний відпочинок '+restClock(elapsed)+'</div>'+
